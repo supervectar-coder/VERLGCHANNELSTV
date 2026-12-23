@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SV LG CHANNELS</title>
+<link href="https://vjs.zencdn.net/8.10.0/video-js.css" rel="stylesheet" />
+<style>
+body{font-family:system-ui;margin:0;padding:16px;display:grid;gap:12px;grid-template-columns:340px 1fr;height:100vh;box-sizing:border-box;background:#fff;color:#c00000}
+header{grid-column:1/-1;display:flex;align-items:center;gap:12px}
+header img.logo{width:40px;height:40px;object-fit:contain;border-radius:6px}
+h1{margin:0;font-size:20px}
+.left{overflow:auto;border:1px solid #ccc;padding:8px;border-radius:8px;background:#fff}
+.search{margin-bottom:8px}
+ul{list-style:none;padding:0;margin:0}
+li.channel{padding:6px;border-bottom:1px solid #ddd}
+li.channel:hover{background:#f5f5f5}
+li.channel.active{background:#ddd}
+li.channel.active .channel-title{color:#c00000}
+.title-line{display:flex;align-items:center;justify-content:space-between}
+.channel-info{display:flex;align-items:center;gap:6px}
+.channel-info img{width:26px;height:26px;object-fit:contain;border-radius:4px;background:#eee}
+.group-header{font-weight:600;padding:6px;margin-top:6px;background:#f2f2f2;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between}
+.group-header:hover{background:#e5e5e5}
+.group-channels{display:none}
+.group-channels.open{display:block}
+.right{display:flex;flex-direction:column;gap:12px;min-width:0}
+.video-container{height:80vh}
+.video-js{width:100%;height:100%;border-radius:12px;background:#000!important}
+.note{font-size:13px;color:#666}
+.error{color:#c00000;white-space:pre-wrap;overflow-wrap:anywhere}
+input,button{background:#fff;color:#c00000;border:1px solid #ccc;border-radius:6px;padding:6px}
+button.active-btn{background:#c00000!important;color:#fff}
+button:hover{background:#eee}
+footer{grid-column:1/-1;font-size:13px;color:#777}
+@media(max-width:760px){body{display:flex;flex-direction:column;height:auto;min-height:100vh}.left{max-height:42vh}.video-container{height:48vh}footer{margin-top:8px}}
+</style>
+<script src="https://vjs.zencdn.net/8.10.0/video.min.js"></script>
+</head>
+<body>
+<header>
+<img src="https://i.ibb.co/KcJX5Q2F/lg-channels.png" class="logo" alt="">
+<h1>SV LG CHANNELS</h1>
+</header>
+<div class="left">
+<input id="filter" placeholder="Buscar canales..." aria-label="Buscar canales">
+<div id="groups"></div>
+</div>
+<div class="right">
+<div>
+<div id="current-title">→ Selecciona un canal</div>
+<div class="note" id="current-info"></div>
+</div>
+<div class="video-container">
+<video id="player" class="video-js vjs-big-play-centered" controls playsinline></video>
+</div>
+<div>
+<div id="status" class="note">Estado: descargando lista...</div>
+<div id="error" class="error" style="display:none"></div>
+</div>
+</div>
+<footer>Creado por: SUPERVECTAR ©</footer>
+<script>
+(async function(){
+"use strict";
+const url="https://raw.githubusercontent.com/supervectar-coder/listalgtv/refs/heads/main/eslg.m3u";
+const groups=document.getElementById("groups");
+const player=videojs("player");
+const filter=document.getElementById("filter");
+const title=document.getElementById("current-title");
+const status=document.getElementById("status");
+const errorBox=document.getElementById("error");
+let list=[],activeButton=null,activeLi=null;
+
+function attr(line,key){
+  const escaped=key.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  const match=line.match(new RegExp("(?:^|\\s)"+escaped+"\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s,]+))","i"));
+  return match ? (match[1] ?? match[2] ?? match[3] ?? "") : "";
+}
+
+function parse(text){
+  const lines=text.replace(/^\uFEFF/,"").split(/\r?\n/);
+  const items=[];
+  let meta="", extGroup="";
+  for(const raw of lines){
+    const line=raw.trim();
+    if(!line) continue;
+    if(line.startsWith("#EXTINF")){
+      meta=line;
+      extGroup="";
+      continue;
+    }
+    if(line.startsWith("#EXTGRP:")){
+      extGroup=line.slice(9).trim();
+      continue;
+    }
+    if(line.startsWith("#")) continue;
+    if(/^https?:\/\//i.test(line)){
+      let name="",group="Otros",logo="";
+      if(meta){
+        const comma=meta.indexOf(",");
+        if(comma>=0) name=meta.slice(comma+1).trim();
+        group=attr(meta,"group-title") || extGroup || "Otros";
+        logo=attr(meta,"tvg-logo");
+        name=attr(meta,"tvg-name") || name;
+      }
+      if(!name) name="Canal "+(items.length+1);
+      items.push({name,url:line,logo,group});
+      meta="";
+      extGroup="";
+    }
+  }
+  return items;
+}
+
+function showError(message){
+  errorBox.style.display="block";
+  errorBox.textContent=message;
+}
+function draw(query=""){
+  groups.innerHTML="";
+  const grouped={};
+  list.filter(x=>x.name.toLocaleLowerCase("es").includes(query.toLocaleLowerCase("es")))
+      .forEach(x=>(grouped[x.group]=grouped[x.group]||[]).push(x));
+  Object.keys(grouped).sort((a,b)=>a.localeCompare(b,"es")).forEach(group=>{
+    const heading=document.createElement("div");
+    heading.className="group-header";
+    const label=document.createElement("span"); label.textContent=group;
+    const arrow=document.createElement("span"); arrow.textContent="▼";
+    heading.append(label,arrow);
+    const ul=document.createElement("ul"); ul.className="group-channels";
+    grouped[group].forEach(channel=>{
+      const item=document.createElement("li"); item.className="channel";
+      const line=document.createElement("div"); line.className="title-line";
+      const info=document.createElement("div"); info.className="channel-info";
+      if(channel.logo){
+        const img=document.createElement("img"); img.src=channel.logo; img.alt=""; img.loading="lazy";
+        img.onerror=()=>img.style.display="none";
+        info.appendChild(img);
+      }
+      const channelName=document.createElement("div"); channelName.className="channel-title";
+      channelName.textContent=channel.name; info.appendChild(channelName);
+      const play=document.createElement("button"); play.type="button"; play.textContent="▶"; play.title="Reproducir "+channel.name;
+      play.onclick=()=>{
+        if(activeButton) activeButton.classList.remove("active-btn");
+        if(activeLi) activeLi.classList.remove("active");
+        play.classList.add("active-btn"); item.classList.add("active");
+        activeButton=play; activeLi=item;
+        title.textContent=channel.name;
+        status.textContent="Cargando canal...";
+        errorBox.style.display="none"; errorBox.textContent="";
+        player.src({src:channel.url,type:"application/x-mpegURL"});
+        const result=player.play();
+        if(result && typeof result.catch==="function"){
+          result.catch(err=>{
+            status.textContent="No se pudo iniciar la reproducción.";
+            showError("El navegador no ha podido iniciar este canal: "+(err.message||err));
+          });
+        }
+      };
+      line.append(info,play); item.appendChild(line); ul.appendChild(item);
+    });
+    heading.onclick=()=>{ul.classList.toggle("open");arrow.textContent=ul.classList.contains("open")?"▲":"▼";};
+    groups.append(heading,ul);
+  });
+}
+filter.addEventListener("input",()=>draw(filter.value));
+player.on("error",()=>{
+  const mediaError=player.error();
+  if(mediaError){
+    status.textContent="Error al reproducir el canal.";
+    showError("Video.js error "+mediaError.code+": "+(mediaError.message||"El formato o el acceso al flujo no está disponible."));
+  }
+});
+try{
+  status.textContent="Descargando lista APSATTV...";
+  const response=await fetch(url,{cache:"no-store"});
+  if(!response.ok) throw new Error("El servidor respondió HTTP "+response.status);
+  const text=await response.text();
+  list=parse(text);
+  if(!list.length){
+    status.textContent="No se han encontrado canales.";
+    showError("La lista se descargó, pero no se encontraron direcciones http(s) asociadas a entradas #EXTINF. Comprueba el formato de la lista.");
+    return;
+  }
+  draw();
+  status.textContent="Canales cargados: "+list.length;
+}catch(err){
+  status.textContent="No se pudo cargar la lista.";
+  showError("Error descargando "+url+"\n"+(err.message||err)+"\n\nSi aparece un error CORS, el navegador está bloqueando la lectura de la lista desde este dominio. En ese caso habrá que servir una copia de la lista desde el mismo dominio del reproductor o usar un método de acceso autorizado.");
+}
+})();
+</script>
+</body>
+</html>
